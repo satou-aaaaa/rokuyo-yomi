@@ -539,7 +539,14 @@ try {
     const j = await ansIdx(q);
     await q.focus(`.ch[data-j="${j}"]`); await q.keyboard.press("Enter"); await q.waitForTimeout(100);
     if (await q.locator(".why button").count()) { await q.focus(`.why button[data-g="${await q.evaluate(() => __nm.cur().P.grp)}"]`); await q.keyboard.press("Enter"); await q.waitForTimeout(100); }
-    check("キーボードだけで選んで答えられる（2段目もキーボードで）", await q.locator(".verdict").count() === 1);
+    check("キーボードだけで選んで答えられる", await q.locator(".verdict").count() === 1);
+    // 今日の1問目は「やさしい」で2段目が無いことがあるので、2段目が必ず出る月日の問題（t2）でも確かめる（CodeRabbit #1）
+    await q.evaluate(() => __nm.save((s) => { s.runs.p = { mode: "p", date: __nm.todayKey(), list: ["t2|kb1"], res: [], cur: null, id: "kb" }; }));
+    await q.evaluate(() => __nm.play("p")); await q.waitForTimeout(100);
+    await q.focus(`.ch[data-j="${await ansIdx(q)}"]`); await q.keyboard.press("Enter"); await q.waitForTimeout(100);
+    const two = await q.locator(".why button").count();
+    if (two) { await q.focus(`.why button[data-g="${await q.evaluate(() => __nm.cur().P.grp)}"]`); await q.keyboard.press("Enter"); await q.waitForTimeout(100); }
+    check("2段目もキーボードだけで答えられる（2段目が6つ出てから Enter）", two === 6 && await q.locator(".verdict").count() === 1, two);
     await q.context().close();
   }
 } catch (e) { check("ブラウザでの検査が最後まで動く", false, e.stack.split("\n").slice(0, 3).join(" ")); }
