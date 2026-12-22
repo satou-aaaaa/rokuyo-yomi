@@ -49,6 +49,20 @@
   // part:pickN:begin（shared-workflows の template/parts/data/pickN.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
   function pickN(R, a, n) { return shuffle(R, a).slice(0, n); }
   // part:pickN:end
+  // part:wrongByRank:begin（shared-workflows の template/parts/data/wrongByRank.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function wrongByRank(R, ans, pool, n) { const u = [...new Set(pool)].filter((v) => v !== ans), lo = u.filter((v) => v < ans), hi = u.filter((v) => v > ans); if (lo.length + hi.length < n) return pickN(R, u, n); const a = Math.max(0, n - hi.length), b = Math.min(n, lo.length), r = a + Math.floor(R() * (b - a + 1)); return [...pickN(R, lo, r), ...pickN(R, hi, n - r)]; }
+  // part:wrongByRank:end
+  // part:freshTag:begin（shared-workflows の template/parts/data/freshTag.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function freshTag(tag, from) { const m = /\|(\d{4}-\d\d-\d\d):/.exec(String(tag || "")); return !m || m[1] >= from; }
+  // part:freshTag:end
+  // 数の選び肢は、2026-12-24 以降の日と練習だけ「正解より小さい選び肢の数」をどれも同じ割合にする（正解がいつも大きさの真ん中、をなくす。過去の日の問題は変えない）
+  let FRESH = false;
+  const numOf = (o) => { const ms = String(o).replace(/(\d),(?=\d{3})/g, "$1").match(/-?\d+(?:\.\d+)?万?/g); return ms && ms.length === 1 ? parseFloat(ms[0]) * (ms[0].endsWith("万") ? 1e4 : 1) : NaN; };
+  function wrongOf(R, ans, ws, n) {
+    const u = [...new Set(ws)].filter((x) => x !== ans), byNum = new Map(u.map((x) => [numOf(x), x]));
+    if (!FRESH || typeof ans !== "string" || !Number.isFinite(numOf(ans)) || byNum.has(NaN) || byNum.size !== u.length || byNum.size < n || byNum.has(numOf(ans))) return pickN(R, ws, n);
+    return wrongByRank(R, numOf(ans), [...byNum.keys()], n).map((v) => byNum.get(v));
+  }
   const MEDIA = { hi: "旧暦の月日", yomi: "読み方", narabi: "並び", imi: "一般的な解釈", fact: "六曜の決まり" };
 
   // 言葉の選び肢：やさしいは3つ、ふつう・むずかしいは4つ。むずかしいはまぎらわしい相手 p を必ず入れる
@@ -77,10 +91,11 @@
     };
   }
   // 決まりの問題。ans：答え、ws：まちがいの選び肢の候補（やさしいは2つ、ほかは3つ使う）、sit：問いの言い方
-  function fact(sit, ans, ws) {
+  // more：数の選び肢で、正解が大きさの真ん中ばかりにならないよう足した候補（2026-12-24 以降の日と練習だけ使う。過去の日の問題は変えない）
+  function fact(sit, ans, ws, more = []) {
     return (R, lv) => {
-      const si = ri(R, 0, sit.length - 1), ds = pickN(R, ws, lv === 0 ? 2 : 3);
-      return { type: "fact", media: MEDIA.fact, q: sit[si], opts: shuffle(R, [ans, ...ds]), ans, rev: false, v: `${si}:${ds.map((d) => ws.indexOf(d)).join(".")}` };
+      const all = FRESH ? ws.concat(more) : ws, si = ri(R, 0, sit.length - 1), ds = wrongOf(R, ans, all, lv === 0 ? 2 : 3);
+      return { type: "fact", media: MEDIA.fact, q: sit[si], opts: shuffle(R, [ans, ...ds]), ans, rev: false, v: `${si}:${ds.map((d) => all.indexOf(d)).join(".")}` };
     };
   }
   // A：六曜の名前を答える問題（答えは問題ごとに決まる）。F：決まりの問題
@@ -121,7 +136,7 @@
       hiQ(7, 30, true, [(m, d) => `旧暦の${m}月${d}日の六曜は？`, (m, d) => `旧暦${m}月${d}日は、どの六曜？`, (m, d) => `旧暦の${m}月${d}日にあたる六曜は？`])),
     F("onaji", 2, "1日と同じ六曜の日", "6つでひと回りします。", "1日の6日後の7日に、1日と同じ六曜にもどります。",
       NL + "1日に決まった六曜を当て、以後順に配当するとしています。六曜は6つなので、7日に同じ六曜にもどります。",
-      (R, lv) => { const m = ri(R, 1, 12), si = ri(R, 0, 2), ws = ["6日", "8日", "5日", "12日", "9日"], ds = pickN(R, ws, lv === 0 ? 2 : 3);
+      (R, lv) => { const m = ri(R, 1, 12), si = ri(R, 0, 2), ws = ["6日", "8日", "5日", "12日", "9日"], ds = wrongOf(R, "7日", ws, lv === 0 ? 2 : 3);
         return { type: "fact", media: MEDIA.fact, q: [`旧暦の${m}月1日は${TERMS[first(m)]}。同じ月で、次に${TERMS[first(m)]}になるのは何日？`, `旧暦${m}月で、1日と同じ六曜がはじめてまた来るのは何日？`, `旧暦の${m}月で、2日以降で最初に1日と同じ六曜になる日は？`][si], opts: shuffle(R, ["7日", ...ds]), ans: "7日", rev: false, v: `${m}.${si}:${ds.map((d) => ws.indexOf(d)).join(".")}` }; }),
     F("denrai", 2, "日本に伝わったころ", "ずっと昔、中国から伝わりました。", "六曜は14世紀ごろに中国から日本に伝えられました。",
       NL + "六曜は14世紀ごろに中国から日本に伝えられたとしています。",
@@ -150,6 +165,7 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = Object.prototype.hasOwnProperty.call(BY, kind) ? BY[kind] : null;
     if (!k) return null;
+    FRESH = freshTag(tag, "2026-12-24");
     const p = k.make(rng(seedOf(tag)), k.lv), grp = p.grp || null;
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, key: k.key, why: k.why, ...p, grp, gwhy: grp ? p.gwhy || GRP_WHY[grp] : "", src: [...new Set([...k.src, ...(grp ? GSRC[grp] : [])])].map((s) => SRC[s]) };
   }
