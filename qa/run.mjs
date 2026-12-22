@@ -19,8 +19,8 @@ const check = (name, ok, detail = "") => results.push({ name, ok: !!ok, detail: 
 const firstClose = async (q) => { if (await q.locator("#howto[open]").count()) await q.click("#howto-ok"); if (await q.evaluate(() => !!(window.Core && Core.coach && Core.coach.active()))) { await q.evaluate(() => { Core.coach.leave(); scrollTo(0, 0); }); await q.waitForTimeout(100); } }; // はじめての練習の吹き出しをやめてホームへ（sync-template の migrateFirstQa が足した）
 const G = createRequire(import.meta.url)(path.join(root, "data.js"));
 
-const PINS = "yomi:2.0:0.4,t1:8.1:1:4.2,mae:5.2:0.2.3,kijun:3.1:0.5.1,yomi2:2.1.0:0.3.4,hiromaru:1:0.3.2,toki:0.0:2.3.5,denrai:2:0.1.2;t1:4.1:2:5.4,jun:0.0:3.4,kijun:1.2:4.3.0,imi:3.0:1.2.4,denrai:1:3.0.1,onaji:8.2:0.2.1,toki:2.1:0.4.3,t3:11.19:1:5.3.2;t1:10.1:1:0.2,yomi:1.0:5.0,kijun:4.2:3.2.5,t2:7.3:1:1.5.3,toki:5.0:1.4.0,onaji:7.2:2.1.3,t3:11.19:0:5.0.2,yomi2:4.0.0:3.2.1"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
-const PINQ = "9b9222ed5b2fb48b"; // 過去の日の問題文・選び肢の並び・答え・2段目の印（sha256 の頭16字）
+const PINS = "yomi:2.0:0.4,t1:8.1:1:4.2,mae:5.2:0.2.3,kijun:3.1:0.5.1,yomi2:2.1.0:0.3.4,hiromaru:1:0.3.2,toki:0.0:2.3.5,denrai:2:0.1.2;t1:4.1:2:5.4,jun:0.0:3.4,kijun:1.2:4.3.0,imi:3.0:1.2.4,denrai:1:3.0.1,onaji:8.2:0.2.1,toki:2.1:0.4.3,t3:11.19:1:5.3.2;jun:5.2:3.2,yomi:4.0:3.0,mae:3.2:0.5.4,kijun:2.1:3.4.5,denrai:2:3.2.1,onaji:12.0:0.3.1,toki:1.0:5.4.2,hiromaru:2:1.2.0"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
+const PINQ = "0416846224196008"; // 過去の日の問題文・選び肢の並び・答え・2段目の印（sha256 の頭16字）
 // ---- 1. 問題の作り方（ブラウザを使わない）----
 // 六曜の表（ゲームとは別に書いた表。data.js の答えがこれと合うかを見る）
 // 出典：国立国会図書館「日本の暦」吉凶を表す言葉①六曜（2026-12-04・12-07 に読んだ）。表の基準日：先勝は1月・7月、友引は2月・8月、先負は3月・9月、仏滅は4月・10月、大安は5月・11月、赤口は6月・12月の1日
@@ -121,10 +121,23 @@ const SRC_RE = /^https:\/\/www\.ndl\.go\.jp\/koyomi\/chapter3\/s3\.html$/;
   check("2か月のうちに13種類が全部出る・前の日と同じ組の日が少ない", cover.size === 13 && sameAsPrev < 20, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
   // 過去の日の問題が変わらない（data.js を直したときの見張り。値は 2026-12-07 に作ったもの）
   // 1問目だけでなく、いくつかの日の5問と上級3問の全部（種類と言い方・選び肢の印）を見る（種類や言い方を足すと、全部の日の問題が変わるため。shigaisen-yomi #1 の CodeRabbit）
-  const snap = ["2026-12-07", "2026-12-08", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
-  check("過去の日（2026-12-07・12-08・2027-01-01）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  const snap = ["2026-12-07", "2026-12-08", "2026-12-23"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
+  check("過去の日（2026-12-07・12-08・2026-12-23）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  // 上級が前の日の上級と同じ種類にならない（2026-12-24 から hardPick で回して選ぶ。それまでの日は作ったときのまま。2026-12-22 に上級の4〜6割が前の日と同じ種類だったのを直した。shared-workflows incidents/2026-12-22-hard-kinds-repeat.md）
+  {
+    const FROM = Date.parse("2026-12-24"); let rep = 0, tot = 0, prevK = null; const bad2 = [], seen = new Set();
+    for (let i = -1; i < 365 * 3; i++) {
+      const d = new Date(FROM + i * 864e5).toISOString().slice(0, 10), hk = G.hardTags(d).map((t) => t.split("|")[0]), dk = G.dailyTags(d)[4].split("|")[0];
+      if (hk.length !== 3 || new Set(hk).size !== 3 || hk.includes(dk)) bad2.push(d);
+      if (i >= 0 && prevK) for (const k of hk) { tot++; if (prevK.includes(k)) rep++; }
+      if (i >= 0 && i < 60) { hk.forEach((k) => seen.add(k)); seen.add(dk); }
+      prevK = hk;
+    }
+    check("上級は前の日の上級と同じ種類が15%以下（今日のむずかしいとも別）", rep / tot <= 0.15 && bad2.length === 0, `${(100 * rep / tot).toFixed(1)}%・${bad2.slice(0, 3).join(",")}`);
+    check("上級を回して選んでも、2か月のうちにむずかしい種類が全部出る", G.kindsOf(2).every((k) => seen.has(k)), [...seen].join());
+  }
   // 表に出る問題文・選び肢の並び・答え・2段目も見る（言い回しだけを直しても印が変わらないため。CodeRabbit uruu-yomi #1・shoku-yomi #1）
-  const shown = ["2026-12-07", "2026-12-08", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return [P.q, P.opts.join("/"), P.ans, P.grp || ""].join("|"); }).join("\n")).join("\n");
+  const shown = ["2026-12-07", "2026-12-08", "2026-12-23"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return [P.q, P.opts.join("/"), P.ans, P.grp || ""].join("|"); }).join("\n")).join("\n");
   const pinq = createHash("sha256").update(shown).digest("hex").slice(0, 16);
   check("過去の日の5問と上級3問の問題文・選び肢の並び・答え・2段目が作ったときのまま", pinq === PINQ, pinq);
 }
